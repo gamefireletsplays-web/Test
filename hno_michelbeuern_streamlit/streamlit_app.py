@@ -50,13 +50,51 @@ def now_iso() -> str:
     return datetime.now().replace(microsecond=0).isoformat(sep=" ")
 
 
+def excel_serial_to_datetime(value: int | float) -> datetime:
+    """Konvertiert Excel-Seriennummern in Python-datetime.
+
+    Manche XLSX-Dateien liefern Datums-/Terminwerte nicht als datetime,
+    sondern als Zahl, z. B. 46198.333333 für 25.06.2026 08:00.
+    Excel nutzt im Standard-Datumssystem den 30.12.1899 als Basis.
+    """
+    return datetime(1899, 12, 30) + timedelta(days=float(value))
+
+
+def parse_datetime_text(value: str) -> datetime:
+    cleaned = value.strip().replace("Z", "")
+    if not cleaned:
+        raise ValueError("Leerer Terminwert")
+
+    # Häufige Formate aus Excel/CSV und deutschsprachiger Eingabe.
+    for fmt in (
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%d",
+        "%d.%m.%Y %H:%M:%S",
+        "%d.%m.%Y %H:%M",
+        "%d.%m.%Y",
+    ):
+        try:
+            parsed = datetime.strptime(cleaned, fmt)
+            if fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+                return datetime.combine(parsed.date(), time(8, 0))
+            return parsed
+        except ValueError:
+            pass
+
+    # Fallback für ISO-Strings wie 2026-06-25T08:00:00.
+    return datetime.fromisoformat(cleaned)
+
+
 def date_from_excel(value: Any) -> date:
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
         return value
+    if isinstance(value, (int, float)):
+        return excel_serial_to_datetime(value).date()
     if isinstance(value, str):
-        return datetime.fromisoformat(value.replace("Z", "")).date()
+        return parse_datetime_text(value).date()
     raise ValueError(f"Ungültiges Datum: {value!r}")
 
 
@@ -65,8 +103,10 @@ def datetime_from_excel(value: Any) -> datetime:
         return value.replace(tzinfo=None)
     if isinstance(value, date):
         return datetime.combine(value, time(8, 0))
+    if isinstance(value, (int, float)):
+        return excel_serial_to_datetime(value)
     if isinstance(value, str):
-        return datetime.fromisoformat(value.replace("Z", ""))
+        return parse_datetime_text(value)
     raise ValueError(f"Ungültiger Terminwert: {value!r}")
 
 
